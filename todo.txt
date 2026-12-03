@@ -40,3 +40,17 @@ v/ Show GTFS bus stops according to a certain location
 :O Show incoming busses (in the next 10m for example)
 :O Show SIRI times for every navigation
 
+===================== Bonus ===================== 
+
+! Stage Six: A Server
+:O Take load off of OPEN-BUS and into my own server (will also unlock more frequesnt live-location polling from mot)
+	:O Request access from MOT for SIRI data
+	:O Create a relevant package implementation for SIRI data
+:O Implement (anonymous!) location sharing of vehicles
+:O Implement reporting of public transport providers of inappropriate behavior (not stopping at a bus stop, for example)
+
+! Stage Seven: Data Data Data!
+:O For each bus/train etc, see how often they are late for each station
+:O Implement a rating for each bus
+	:O Also user rating, along with data-driven rating
+:O Implement a UI for such a thing

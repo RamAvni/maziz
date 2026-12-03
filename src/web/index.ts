@@ -31,6 +31,7 @@ function processRequestUrl(
   if (reqUrl.includes("node_modules") || reqUrl.includes("packages")) {
     filePath = joinPath(import.meta.dirname, "../../", pathname);
   } else {
+    // TODO: prior to release, make sure to sanitize pathname since that's userinput. We don't want to allow access to files that are not intended to be served!
     filePath = joinPath(import.meta.dirname, "/static", pathname);
   }
 

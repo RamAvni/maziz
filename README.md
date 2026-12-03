@@ -13,3 +13,8 @@ Existing dependencies (if i didn't miss any, or did remember to update this file
     <li>geofabrik (for Points of Interest from Open Street Map)</li>
     <li>Hasadna's OPEN-BUS (api for GTFS and SIRI data)</li>
 </ul>
+
+Before Deployment:
+<ol>
+    <li>Be sure to sandbox this binary, since it serves files through the network. We don't want it to accidentally leak files!</li>
+</ol>
