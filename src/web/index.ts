@@ -23,6 +23,8 @@ function processRequestUrl(
   reqUrl: IncomingMessage["url"],
   res: ServerResponse,
 ) {
+  // TODO: prior to release, make sure to normalize and sanitize pathname since that's userinput. We don't want to allow access to files that are not intended to be served!
+  // NOTE: new URL() already does this. But just to be sure!
   if (!reqUrl) return;
   const { pathname } = new URL(
     `http://${process.env.HOST ?? "localhost"}${reqUrl}`,
@@ -31,7 +33,6 @@ function processRequestUrl(
   if (reqUrl.includes("node_modules") || reqUrl.includes("packages")) {
     filePath = joinPath(import.meta.dirname, "../../", pathname);
   } else {
-    // TODO: prior to release, make sure to sanitize pathname since that's userinput. We don't want to allow access to files that are not intended to be served!
     filePath = joinPath(import.meta.dirname, "/static", pathname);
   }
 
