@@ -36,22 +36,30 @@ function getAnsiColor(colorName: EscapeCodeName) {
   }
 }
 
-export function logger(msg: string, logLevel: LogLevel) {
+export function logger(msg: string, logLevel: LogLevel, newLine = true) {
   const prefix = `[${logLevel.toUpperCase()}]:`;
   switch (logLevel) {
     case "info":
-      console.info(getAnsiColor("blue") + `${prefix} ${msg}`);
+      process.stdout.write(
+        getAnsiColor("blue") + `${prefix} ${msg}` + getAnsiColor("reset"),
+      );
       break;
     case "debug":
-      console.debug(getAnsiColor("purple") + `${prefix} ${msg}`);
+      process.stdout.write(
+        getAnsiColor("purple") + `${prefix} ${msg}` + getAnsiColor("reset"),
+      );
       break;
     case "warn":
-      console.warn(getAnsiColor("yellow") + `${prefix} ${msg}`);
+      process.stdout.write(
+        getAnsiColor("yellow") + `${prefix} ${msg}` + getAnsiColor("reset"),
+      );
       break;
     case "error":
-      console.error(getAnsiColor("red") + `${prefix} ${msg}`);
+      process.stdout.write(
+        getAnsiColor("red") + `${prefix} ${msg}` + getAnsiColor("reset"),
+      );
       console.trace(getAnsiColor("italic") + "Call Stack:");
       break;
   }
-  process.stdout.write(getAnsiColor("reset")); // Clear color/format for further messages
+  if (newLine) process.stdout.write("\n");
 }

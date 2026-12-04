@@ -1,12 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { logger } from "../common/functions/logger.js";
 
-export async function getMotGtfsZipFile(isModifiedSince?: string) {
+export async function getRemoteFile(url: string, isModifiedSince?: string) {
   console.log("tryingZipFiles");
   // const url = "https://gtfs.mot.gov.il/gtfsfiles/ClusterToLine.zip";
 
-  const url =
-    "https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip";
   const res = await fetch(url);
   const length = Number(res.headers.get("Content-Length"));
   const lastModified = res.headers.get("last-modified");
@@ -24,11 +22,16 @@ export async function getMotGtfsZipFile(isModifiedSince?: string) {
   for await (const chunk of res.body) {
     zipFile.set(chunk, offset);
     offset += chunk.length;
+
+    process.stdout.clearLine(0);
+    process.stdout.cursorTo(0);
     logger(
-      `Downloading "${fileName}" --> ${offset} / ${length}, %${((offset / length) * 100).toFixed(0)}`,
-      "info",
+      `Downloading "${fileName}" --> ${offset} / ${length}, ${((offset / length) * 100).toFixed(0)}%`,
+      "debug",
+      false,
     );
   }
+  process.stdout.write("\n");
 
   return { zipFile, lastModified };
 }
@@ -38,9 +41,12 @@ export async function handleApiRequest(
   res: ServerResponse,
 ) {
   switch (req.url) {
-    case "/api/agencies":
+    case "/api/download/israel-public-transportation.zip": {
       const ifModifiedSince = req.headers["if-modified-since"];
-      const zipFileResult = await getMotGtfsZipFile(ifModifiedSince);
+      const zipFileResult = await getRemoteFile(
+        "https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip",
+        ifModifiedSince,
+      );
 
       if (!zipFileResult?.zipFile && zipFileResult?.lastModified) {
         res.writeHead(304);
@@ -55,7 +61,31 @@ export async function handleApiRequest(
         "content-length": zipFileResult?.zipFile?.length,
       });
       res.end(zipFileResult?.zipFile);
-      logger("Sent the .zip file", "debug");
+      logger("Sent a .zip file", "debug");
       break;
+    }
+    case "/api/download/israel-and-palestine-latest-free.gpkg.zip": {
+      const ifModifiedSince = req.headers["if-modified-since"];
+      const zipFileResult = await getRemoteFile(
+        "https://download.geofabrik.de/asia/israel-and-palestine/israel-and-palestine-latest-free.gpkg.zip",
+        ifModifiedSince,
+      );
+
+      if (!zipFileResult?.zipFile && zipFileResult?.lastModified) {
+        res.writeHead(304);
+        res.end();
+        return;
+      }
+
+      res.writeHead(200, {
+        "Content-Type": "application/zip",
+        Date: new Date().toUTCString(),
+        "last-modified": `${zipFileResult?.lastModified}`,
+        "content-length": zipFileResult?.zipFile?.length,
+      });
+      res.end(zipFileResult?.zipFile);
+      logger("Sent a .zip file", "debug");
+      break;
+    }
   }
 }
