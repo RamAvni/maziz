@@ -48,6 +48,10 @@ v/ Show GTFS bus stops according to a certain location
 	:O Create a relevant package implementation for SIRI data
 :O Implement (anonymous!) location sharing of vehicles
 :O Implement reporting of public transport providers of inappropriate behavior (not stopping at a bus stop, for example)
+:O Implement a caching mechanism, including diff mechanism that will remove load from MOT and Geofabrik.
+	:O Have one file as a starting position
+	:O Save diffs for the file: for example, if the first file is in 4/12/2026, on 5/12/2026, have a 'diff file', showing only the changes needs to be made to be on 5/12/2026.
+		:O This will allow so that even if there's a missing date: for example, a user is on 6/12/2026, but we only have 4/12 and today is 7/12, we can still sum the diffs of 4/12 through (what we have till) 7/12, and make an algorithm that will make sure everything is in place accordingly.
 
 ! Stage Seven: Data Data Data!
 :O For each bus/train etc, see how often they are late for each station

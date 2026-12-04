@@ -1,6 +1,8 @@
 start() {
 	echo "Removing existing build directory"
-	rm -rf build 
+	find build -mindepth 1 \
+	! -path 'build/web/static/downloads/*.zip' \
+	-delete
 	rm -rf ./packages/**/build
 	find . -name "*.tsbuildinfo" -delete
 
@@ -25,7 +27,7 @@ startInWatchMode() {
 	if start; then
 		sleep 2 # NOTE: We sleep in between starts, so that the find command won't find the build-folder changes immediately
 		while true; do
-			result=$(find . -mmin -0.010)
+			result=$(find . -not -name "*.zip" -mmin -0.010)
 			if [ $(echo -n "$result" | wc -l) -ne 0 ]; then
 				echo "These files has been changed:"
 				echo "$result"
