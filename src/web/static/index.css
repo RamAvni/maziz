@@ -3,18 +3,46 @@
   padding: 0;
   box-sizing: border-box;
 }
+
 body {
+  direction: rtl;
   background-color: rgb(20, 20, 20);
   color: ghostwhite;
+  width: 100vw;
+  height: 100vh;
 
-  & #map {
-    height: 500px;
+  h1 {
+    text-shadow: 2px 1px 1px black;
   }
 
-  & #location-search {
-    border: solid 2px purple;
-    & ul {
-      border: solid 2px red;
+  #map-overlay {
+    z-index: 1;
+    position: absolute;
+  }
+
+  #map {
+    height: 100%;
+    width: 100%;
+    @media (prefers-color-scheme: dark) {
+      filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+    }
+  }
+
+  #location-search {
+    * {
+      width: 100%;
+    }
+
+    input {
+      color: inherit;
+      padding: 0.2rem 0.5rem;
+      background-color: dimgray;
+      font-weight: bold;
+    }
+
+    ul button {
+      color: inherit;
+      background-color: dimgray;
     }
   }
 }
