@@ -4,45 +4,47 @@
   box-sizing: border-box;
 }
 
-body {
+html {
   direction: rtl;
-  background-color: rgb(20, 20, 20);
-  color: ghostwhite;
-  width: 100vw;
-  height: 100vh;
+  body {
+    background-color: rgb(20, 20, 20);
+    color: ghostwhite;
+    width: 100vw;
+    height: 100vh;
 
-  h1 {
-    text-shadow: 2px 1px 1px black;
-  }
-
-  #map-overlay {
-    z-index: 1;
-    position: absolute;
-  }
-
-  #map {
-    height: 100%;
-    width: 100%;
-    @media (prefers-color-scheme: dark) {
-      filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+    h1 {
+      text-shadow: 2px 1px 1px black;
     }
-  }
 
-  #location-search {
-    * {
+    #map-overlay {
+      z-index: 1;
+      position: absolute;
+    }
+
+    #map {
+      height: 100%;
       width: 100%;
+      @media (prefers-color-scheme: dark) {
+        filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+      }
     }
 
-    input {
-      color: inherit;
-      padding: 0.2rem 0.5rem;
-      background-color: dimgray;
-      font-weight: bold;
-    }
+    #location-search {
+      * {
+        width: 100%;
+      }
 
-    ul button {
-      color: inherit;
-      background-color: dimgray;
+      input {
+        color: inherit;
+        padding: 0.2rem 0.5rem;
+        background-color: dimgray;
+        font-weight: bold;
+      }
+
+      ul button {
+        color: inherit;
+        background-color: dimgray;
+      }
     }
   }
 }
