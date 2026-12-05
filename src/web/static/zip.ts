@@ -41,17 +41,18 @@ function MSDosTimeToString(MSDosTime: number) {
   return `${hour}:${minute}:${seconds}`;
 }
 
-export async function getMotGtfsZipFile() {
-  const cache = await caches.open("mot-gtfs-zip-file");
-  const url = "http://localhost:8080/api/agencies";
+export async function fetchZipFile(url: string, cacheName: string) {
+  const cache = await caches.open(cacheName);
   const cachedResponse = await cache.match(url);
   let res = cachedResponse;
+  console.log("res: ", res);
   if (res) console.debug("Retrived from cache!");
-  if (!res) {
-    await cache.add(url);
+  else {
+    await cache.add(url); // Performs a newtork call
     res = await cache.match(url);
   }
-  if (!res) throw new Error("Something went wrong with the cache");
+
+  if (!res) throw new Error(`Something went wrong with loading ${url}`);
 
   const length = Number(res.headers.get("Content-Length"));
   const fileName = url.split("/").at(-1);
@@ -63,7 +64,9 @@ export async function getMotGtfsZipFile() {
     zipFile.set(chunk, offset);
     offset += chunk.length;
     console.info(
-      `Downloading "${fileName}" --> ${offset} / ${length}, %${((offset / length) * 100).toFixed(0)}`,
+      `Downloading into ${cacheName} from ${url}
+			"${fileName}" --> ${offset} / ${length}, 
+			${((offset / length) * 100).toFixed(0)}%\n`,
     );
   }
 
@@ -120,13 +123,17 @@ export function getZip64ZippedFileHeaders(
     },
   };
 
+  console.log(headers);
   if (headers.compressionMethod !== 8)
     throw new Error("unsupported zip compression method");
   if (
-    headers.extra.uncompressedFileSize >= Number.MAX_SAFE_INTEGER ||
-    headers.extra.compressedDataSize >= Number.MAX_SAFE_INTEGER
-  )
+    headers.compressedSize == 0 &&
+    headers.uncompressedSize == 0 &&
+    (headers.extra.uncompressedFileSize >= Number.MAX_SAFE_INTEGER ||
+      headers.extra.compressedDataSize >= Number.MAX_SAFE_INTEGER)
+  ) {
     throw new Error("TODO: support larger numbers");
+  }
 
   return headers;
 }
@@ -147,7 +154,7 @@ async function decompressZip64ZippedFile(
   });
   const readable = stream.pipeThrough(decompressionStream);
 
-  const file = new Uint8Array(Number(headers.extra.uncompressedFileSize));
+  const file = new Uint8Array(Number(headers.uncompressedSize));
   let offset = 0;
   for await (const chunk of readable) {
     file.set(chunk, offset);
@@ -184,8 +191,7 @@ export async function readZip64File(
       const headers = getZip64ZippedFileHeaders(zipFile, view, offset);
       const fileStartsAt =
         offset + 30 + headers.fileNameLength + headers.extraLength;
-      const fileEndsAt =
-        fileStartsAt + Number(headers.extra.compressedDataSize);
+      const fileEndsAt = fileStartsAt + Number(headers.compressedSize);
       const decompressedBytes = await decompressZip64ZippedFile(
         zipFile,
         view,
@@ -234,44 +240,44 @@ export async function readZip64File(
   return files;
 }
 
-export function normalizeCsvTextFile(
-  stringifiedFile: string | string[],
-): object[] {
-  const newRows: object[] = [];
-  if (typeof stringifiedFile === "string") {
-    const rows = stringifiedFile
-      .replaceAll("\r", "")
-      .split("\n") // All gtfs file must end their row with a new line.
-      .map((row) => row.split(","));
-
-    for (let i = 1; i < rows.length; i++) {
-      newRows[i] = {};
-      for (let j = 0; j < rows[0].length; j++) {
-        const key = rows[0][j];
-        const value = rows[i][j];
-        newRows[i][key] = value;
-      }
-    }
-    return newRows;
-  } else {
-    const rows = stringifiedFile.reduce((prev, str) => {
-      return [
-        ...prev,
-        ...str
-          .replaceAll("\r", "")
-          .split("\n")
-          .map((row) => row.split(",")),
-      ];
-    }, []);
-
-    for (let i = 1; i < rows.length; i++) {
-      newRows[i] = {};
-      for (let j = 0; j < rows[0].length; j++) {
-        const key = rows[0][j];
-        const value = rows[i][j];
-        newRows[i][key] = value;
-      }
-    }
-    return newRows;
-  }
-}
+// export function normalizeCsvTextFile(
+//   stringifiedFile: string | string[],
+// ): object[] {
+//   const newRows: object[] = [];
+//   if (typeof stringifiedFile === "string") {
+//     const rows = stringifiedFile
+//       .replaceAll("\r", "")
+//       .split("\n") // All gtfs file must end their row with a new line.
+//       .map((row) => row.split(","));
+//
+//     for (let i = 1; i < rows.length; i++) {
+//       newRows[i] = {};
+//       for (let j = 0; j < rows[0].length; j++) {
+//         const key = rows[0][j];
+//         const value = rows[i][j];
+//         newRows[i][key] = value;
+//       }
+//     }
+//     return newRows;
+//   } else {
+//     const rows = stringifiedFile.reduce((prev, str) => {
+//       return [
+//         ...prev,
+//         ...str
+//           .replaceAll("\r", "")
+//           .split("\n")
+//           .map((row) => row.split(",")),
+//       ];
+//     }, []);
+//
+//     for (let i = 1; i < rows.length; i++) {
+//       newRows[i] = {};
+//       for (let j = 0; j < rows[0].length; j++) {
+//         const key = rows[0][j];
+//         const value = rows[i][j];
+//         newRows[i][key] = value;
+//       }
+//     }
+//     return newRows;
+//   }
+// }
