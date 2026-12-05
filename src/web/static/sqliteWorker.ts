@@ -5,7 +5,12 @@
 import sqlite3InitModule, {
   type Database,
 } from "../../../node_modules/@sqlite.org/sqlite-wasm/dist/index.mjs";
-import { getMotGtfsZipFile, readZip64File, ReadZippedfile } from "./zip.js";
+import {
+  fetchZipFile,
+  readZip64File,
+  stringifyByteArray,
+  Zippedfile,
+} from "./zip.js";
 
 // @ts-ignore -- idk why it errors
 import { datasetFileNames } from "../../../packages/gtfs/build/consts/datasetFileNames.mjs";
@@ -38,7 +43,7 @@ async function initializeSqliteAndDb() {
   }
 }
 
-function populateDbFromGtfsData(db: Database, zipFiles: ReadZippedfile[]) {
+function populateDbFromGtfsData(db: Database, zipFiles: Zippedfile[]) {
   // NOTE: agency_url should be NOT NULL, but mot is.. mot.
 
   for (const zipFile of zipFiles) {
@@ -50,19 +55,20 @@ function populateDbFromGtfsData(db: Database, zipFiles: ReadZippedfile[]) {
     db.exec(sqlCreateTableCommands[tableName]);
 
     if (datasetFileNames[tableName]) {
+      const stringified = stringifyByteArray(zipFile.file);
       let firstLine: string;
-      if (Array.isArray(zipFile.stringified))
-        firstLine = zipFile.stringified[0]
-          .slice(0, zipFile.stringified[0].indexOf("\n"))
+      if (Array.isArray(stringified))
+        firstLine = stringified[0]
+          .slice(0, stringified[0].indexOf("\n"))
           .replaceAll("\r", "");
       else
-        firstLine = zipFile.stringified
-          .slice(0, zipFile.stringified.indexOf("\n"))
+        firstLine = stringified
+          .slice(0, stringified.indexOf("\n"))
           .replaceAll("\r", "");
 
-      if (!Array.isArray(zipFile.stringified)) {
-        const sqlInsertionValues = zipFile.stringified
-          .slice(zipFile.stringified.indexOf("\r\n")) // Remove the first line
+      if (!Array.isArray(stringified)) {
+        const sqlInsertionValues = stringified
+          .slice(stringified.indexOf("\r\n")) // Remove the first line
           .replace("\r\n", "(")
           .replaceAll("\r\n", "),\n(")
           .replaceAll(
@@ -91,20 +97,41 @@ async function main() {
     console.warn("No database!");
     return;
   }
-  const hi = db.selectObjects("SELECT * FROM sqlite_schema WHERE type='table'");
-  const zipFile = await getMotGtfsZipFile();
-  if (!zipFile) {
+  // const motGtfsZipFile = await fetchZipFile(
+  //   "http://localhost:8080/api/download/israel-public-transportation.zip",
+  //   "mot-gtfs-zip-file",
+  // );
+  // if (!motGtfsZipFile) {
+  //   console.warn("Failed to get the zip file!");
+  //   return;
+  // }
+  // const stringifiedFiles = await readZip64File(
+  //   motGtfsZipFile,
+  //   function (headers, zipAsString) {
+  //     // console.log(headers, zipAsString);
+  //   },
+  // );
+
+  console.log("fetching geofabrik");
+  const geofabrikIsraelZipFile = await fetchZipFile(
+    "http://localhost:8080/api/download/israel-and-palestine-latest-free.gpkg.zip",
+    "geofabrik-israel-gpkg-file",
+  );
+  if (!geofabrikIsraelZipFile) {
     console.warn("Failed to get the zip file!");
     return;
   }
-  const stringifiedFiles = await readZip64File(
-    zipFile,
-    function (headers, zipAsString) {
-      // console.log(headers, zipAsString);
+
+  const geofabrikFiles = await readZip64File(
+    geofabrikIsraelZipFile,
+    function (headers, zip) {
+      // console.log(headers, zip);
     },
   );
+  const stringifiedGeofabrikREADME = stringifyByteArray(geofabrikFiles[0].file);
+  console.log(geofabrikFiles);
 
-  populateDbFromGtfsData(db, stringifiedFiles);
+  // populateDbFromGtfsData(db, zipFiles);
 
   // const files = stringifiedFiles.reduce(
   //   (prevObj, currentFile) => ({
@@ -122,5 +149,7 @@ async function main() {
 
 // document.getElementById("offline-btn")?.addEventListener("click", main);
 addEventListener("message", (event) => {
+  console.log("sqlite worker got a message!");
   if (event.data === "offline-fetch") main();
 });
+console.log("sqliteworker!");

@@ -1,8 +1,6 @@
 start() {
 	echo "Removing existing build directory"
-	find build -mindepth 1 \
-	! -path 'build/web/static/downloads/*.zip' \
-	-delete
+	find build -type f -not -name "*.zip" -delete # NOTE: run.sh will not remove existing downloaded .zip files!
 	rm -rf ./packages/**/build
 	find . -name "*.tsbuildinfo" -delete
 

@@ -100,7 +100,7 @@ function setupLocationSearch(
 async function main() {
   initializeSqlite();
 
-  const gtfsStops = await gtfsFunctionImplementation.getStops();
+  // const gtfsStops = await gtfsFunctionImplementation.getStops();
   const map = initializeLeaflet();
 
   const northEastLat: number = 31.46747147083975;
@@ -108,19 +108,19 @@ async function main() {
   const southWestLat: number = 31.394234718031928;
   const southWestLon: number = 34.51200485229493;
 
-  const stops = await showStopsOnMap(
-    map,
-    gtfsStops,
-    // gtfsStops.filter(
-    //   (s) =>
-    //     s.stopLat >= southWestLat &&
-    //     s.stopLat <= northEastLat &&
-    //     s.stopLon >= southWestLon &&
-    //     s.stopLon <= northEastLon,
-    // ),
-  );
+  // const stops = await showStopsOnMap(
+  //   map,
+  //   gtfsStops,
+  //   // gtfsStops.filter(
+  //   //   (s) =>
+  //   //     s.stopLat >= southWestLat &&
+  //   //     s.stopLat <= northEastLat &&
+  //   //     s.stopLon >= southWestLon &&
+  //   //     s.stopLon <= northEastLon,
+  //   // ),
+  // );
 
-  setupLocationSearch("location-search", stops, map);
+  // setupLocationSearch("location-search", stops, map);
 }
 
 await main();

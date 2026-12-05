@@ -45,7 +45,6 @@ export async function fetchZipFile(url: string, cacheName: string) {
   const cache = await caches.open(cacheName);
   const cachedResponse = await cache.match(url);
   let res = cachedResponse;
-  console.log("res: ", res);
   if (res) console.debug("Retrived from cache!");
   else {
     await cache.add(url); // Performs a newtork call
@@ -123,7 +122,6 @@ export function getZip64ZippedFileHeaders(
     },
   };
 
-  console.log(headers);
   if (headers.compressionMethod !== 8)
     throw new Error("unsupported zip compression method");
   if (
@@ -164,18 +162,14 @@ async function decompressZip64ZippedFile(
   return file;
 }
 
-export interface ReadZippedfile {
+export interface Zippedfile {
   headers: ZippedFileHeaders;
-  stringified: string | string[];
+  file: Uint8Array<ArrayBuffer>;
 }
 export async function readZip64File(
   zipFile: Uint8Array,
-  callback?: (
-    headers: ZippedFileHeaders,
-    stringifiedZipFile: string | string[],
-  ) => void,
+  callback?: (headers: ZippedFileHeaders, zipFile: Uint8Array) => void,
 ) {
-  console.log("Reading Zip File....");
   const view = new DataView(
     zipFile.buffer,
     zipFile.byteOffset,
@@ -183,7 +177,7 @@ export async function readZip64File(
   );
   let offset = 0;
 
-  const files: ReadZippedfile[] = [];
+  const files: Zippedfile[] = [];
   while (true) {
     const signature = view.getUint32(offset, true);
     // local file
@@ -199,29 +193,8 @@ export async function readZip64File(
         fileStartsAt,
         fileEndsAt,
       );
-      const decoder = new TextDecoder();
-      let stringified: string | string[];
-      if (decompressedBytes.length > 2 ** 27) {
-        stringified = [];
-        for (
-          let chunkOffset = 0;
-          chunkOffset < decompressedBytes.length;
-          chunkOffset += 2 ** 27
-        ) {
-          const max =
-            decompressedBytes.length > chunkOffset + 2 ** 27
-              ? chunkOffset + 2 ** 27
-              : undefined;
-          stringified.push(
-            decoder.decode(decompressedBytes.subarray(chunkOffset, max)),
-          );
-        }
-      } else {
-        stringified = decoder.decode(decompressedBytes);
-      }
-
-      if (callback) callback(headers, stringified);
-      files.push({ headers, stringified });
+      if (callback) callback(headers, decompressedBytes);
+      files.push({ headers, file: decompressedBytes });
       offset = fileEndsAt;
     }
     // central directory
@@ -236,8 +209,28 @@ export async function readZip64File(
       break;
     }
   }
-  console.log("Done Reading Zip File....");
   return files;
+}
+
+export function stringifyByteArray(arr: Uint8Array): string | string[] {
+  const decoder = new TextDecoder();
+  let stringified: string | string[];
+  if (arr.length > 2 ** 27) {
+    stringified = [];
+    for (
+      let chunkOffset = 0;
+      chunkOffset < arr.length;
+      chunkOffset += 2 ** 27
+    ) {
+      const max =
+        arr.length > chunkOffset + 2 ** 27 ? chunkOffset + 2 ** 27 : undefined;
+      stringified.push(decoder.decode(arr.subarray(chunkOffset, max)));
+    }
+  } else {
+    stringified = decoder.decode(arr);
+  }
+
+  return stringified;
 }
 
 // export function normalizeCsvTextFile(
