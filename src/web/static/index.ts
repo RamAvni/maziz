@@ -64,6 +64,40 @@ async function showStopsOnMap(map: LeafletMap, canvas: Canvas, stops: Stop[]) {
   return stops;
 }
 
+function locationSearchEventListener(
+  inputEl: HTMLInputElement,
+  listEl: HTMLUListElement,
+  map: LeafletMap,
+  stops: Stop[],
+  maxOptionNum: number,
+) {
+  console.log(inputEl.value);
+  console.log(stops.length);
+
+  let counter = 0;
+  const newElements: HTMLLIElement[] = [];
+  inputEl.replaceChildren();
+  listEl.replaceChildren();
+
+  for (const stop of stops) {
+    if (counter > maxOptionNum) break;
+    else if (inputEl.value && stop.stopName?.includes(inputEl.value)) {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = stop.stopName;
+      btn.onclick = () => {
+        console.log("panning...");
+        map.panTo({ lon: stop.stopLon, lat: stop.stopLat });
+      };
+      li.appendChild(btn);
+      newElements.push(li);
+      counter++;
+    }
+  }
+  listEl?.append(...newElements);
+}
+
 function setupLocationSearch(
   elementId: string,
   stops: Stop[],
@@ -81,40 +115,30 @@ function setupLocationSearch(
   if (!locationSearchInput || !locationSearchList)
     return console.warn("setupLocationSearch");
 
-  locationSearchInput?.addEventListener("input", () => {
-    console.log(locationSearchInput.value);
-    console.log(stops.length);
-
-    let counter = 0;
-    const newElements: HTMLLIElement[] = [];
-    locationSearchList?.replaceChildren();
-
-    for (const stop of stops) {
-      if (counter > maxOptionNum) break;
-      else if (
-        locationSearchInput.value &&
-        stop.stopName?.includes(locationSearchInput.value)
-      ) {
-        const li = document.createElement("li");
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.textContent = stop.stopName;
-        btn.onclick = () => {
-          console.log("panning...");
-          map.panTo({ lon: stop.stopLon, lat: stop.stopLat });
-        };
-        li.appendChild(btn);
-        newElements.push(li);
-        counter++;
-      }
-    }
-    locationSearchList?.append(...newElements);
-  });
+  locationSearchInput?.addEventListener("input", () =>
+    locationSearchEventListener(
+      locationSearchInput,
+      locationSearchList,
+      map,
+      stops,
+      maxOptionNum,
+    ),
+  );
+  locationSearchInput?.addEventListener("focusin", () =>
+    locationSearchEventListener(
+      locationSearchInput,
+      locationSearchList,
+      map,
+      stops,
+      maxOptionNum,
+    ),
+  );
 
   locationSearchInput?.addEventListener("focusout", () => {
+    // Plaster for being able to actually click the children before the children are gone
     setTimeout(() => {
       locationSearchList?.replaceChildren();
-    }, 1000);
+    }, 100);
   });
 }
 
