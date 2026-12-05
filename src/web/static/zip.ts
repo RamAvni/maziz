@@ -41,7 +41,11 @@ function MSDosTimeToString(MSDosTime: number) {
   return `${hour}:${minute}:${seconds}`;
 }
 
-export async function fetchZipFile(url: string, cacheName: string) {
+export async function fetchZipFile(
+  url: string,
+  cacheName: string,
+  printDownloadProgress = false,
+) {
   const cache = await caches.open(cacheName);
   const cachedResponse = await cache.match(url);
   let res = cachedResponse;
@@ -62,11 +66,12 @@ export async function fetchZipFile(url: string, cacheName: string) {
   for await (const chunk of res.body) {
     zipFile.set(chunk, offset);
     offset += chunk.length;
-    console.info(
-      `Downloading into ${cacheName} from ${url}
+    if (printDownloadProgress)
+      console.info(
+        `Downloading into ${cacheName} from ${url}
 			"${fileName}" --> ${offset} / ${length}, 
 			${((offset / length) * 100).toFixed(0)}%\n`,
-    );
+      );
   }
 
   return zipFile;

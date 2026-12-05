@@ -20,22 +20,20 @@ import {
   sqlCreateTableCommands,
   TableName,
 } from "../../../packages/gtfs/build/consts/sqlCommands.mjs";
+import { Sqlite3Static } from "@sqlite.org/sqlite-wasm";
 
-async function initializeSqliteAndDb() {
+async function initializeSqlite() {
   try {
     const sqlite3 = await sqlite3InitModule();
     console.info("Running SQLite3 version", sqlite3.version.libVersion);
-    const db =
-      "opfs" in sqlite3
-        ? new sqlite3.oo1.OpfsDb("/mydb.sqlite3")
-        : new sqlite3.oo1.DB("/mydb.sqlite3", "ct");
-    console.info(
-      "opfs" in sqlite3
-        ? `OPFS is available, created persisted database at ${db.filename}`
-        : `OPFS is not available, created transient database ${db.filename}`,
-    );
-    globalThis.db = db;
-    return db;
+
+    /** See type definition of OpfsDatabase */
+    if (sqlite3.capi.sqlite3_vfs_find("opfs"))
+      console.info("OPFS is avaliable!");
+    else throw new Error("OPFS is NOT avaliable!");
+
+    globalThis.sqlite3 = sqlite3;
+    return sqlite3;
   } catch (err) {
     if (err instanceof Error) {
       console.error("Initialization error:", err.name, err.message);
@@ -91,12 +89,50 @@ function populateDbFromGtfsData(db: Database, zipFiles: Zippedfile[]) {
   }
 }
 
-async function main() {
-  const db = await initializeSqliteAndDb();
-  if (!db) {
-    console.warn("No database!");
+function initializeGTFSDb(sqlite3: Sqlite3Static) {
+  // TODO
+  const gtfsDb = new sqlite3.oo1.OpfsDb("gtfs.sqlite3", "tc");
+  globalThis.gtfsDb = gtfsDb;
+}
+
+async function initializeGeofabrikDb(sqlite3: Sqlite3Static) {
+  const geofabrikIsraelZipFile = await fetchZipFile(
+    "http://localhost:8080/api/download/israel-and-palestine-latest-free.gpkg.zip",
+    "geofabrik-israel-gpkg-file",
+  );
+  if (!geofabrikIsraelZipFile) {
+    console.warn("Failed to get the zip file!");
     return;
   }
+
+  const geofabrikFiles = await readZip64File(geofabrikIsraelZipFile);
+  const geofabrikGpkg = geofabrikFiles.find(
+    (f) => f.headers.fileName === "israel-and-palestine.gpkg",
+  );
+  if (!geofabrikGpkg) return console.warn("Couldn't find geofabrikGpkg");
+
+  // TODO: note that giving sqlite3 the bytes in order to open the DB, practically makes sqlite3 write the bytes into disk (i think). So we got duplicate data.
+  // It means this is not the most optimized thing to do, but we want it to work first.
+  await sqlite3.oo1.OpfsDb.importDb(
+    "israel-and-palestine.sqlite3",
+    geofabrikGpkg.file,
+  );
+  const geofabrikDb = new sqlite3.oo1.OpfsDb("/israel-and-palestine.sqlite3");
+  globalThis.geofabrikDb = geofabrikDb;
+  console.log(
+    geofabrikDb.selectValues(
+      "SELECT name from sqlite_schema WHERE type = 'table'",
+    ),
+  );
+}
+
+async function main() {
+  const sqlite3 = await initializeSqlite();
+  if (!sqlite3) return console.warn("Missing sqlite!");
+
+  initializeGTFSDb(sqlite3);
+  await initializeGeofabrikDb(sqlite3);
+
   // const motGtfsZipFile = await fetchZipFile(
   //   "http://localhost:8080/api/download/israel-public-transportation.zip",
   //   "mot-gtfs-zip-file",
@@ -111,25 +147,6 @@ async function main() {
   //     // console.log(headers, zipAsString);
   //   },
   // );
-
-  console.log("fetching geofabrik");
-  const geofabrikIsraelZipFile = await fetchZipFile(
-    "http://localhost:8080/api/download/israel-and-palestine-latest-free.gpkg.zip",
-    "geofabrik-israel-gpkg-file",
-  );
-  if (!geofabrikIsraelZipFile) {
-    console.warn("Failed to get the zip file!");
-    return;
-  }
-
-  const geofabrikFiles = await readZip64File(
-    geofabrikIsraelZipFile,
-    function (headers, zip) {
-      // console.log(headers, zip);
-    },
-  );
-  const stringifiedGeofabrikREADME = stringifyByteArray(geofabrikFiles[0].file);
-  console.log(geofabrikFiles);
 
   // populateDbFromGtfsData(db, zipFiles);
 
@@ -148,8 +165,9 @@ async function main() {
 }
 
 // document.getElementById("offline-btn")?.addEventListener("click", main);
-addEventListener("message", (event) => {
-  console.log("sqlite worker got a message!");
-  if (event.data === "offline-fetch") main();
-});
+// addEventListener("message", (event) => {
+//   console.log("sqlite worker got a message!");
+//   if (event.data === "offline-fetch") main();
+// });
 console.log("sqliteworker!");
+main();
