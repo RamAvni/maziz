@@ -6,9 +6,12 @@ import {
   TileLayer,
   Marker,
   Icon as LeafletIcon,
+  Canvas,
+  CircleMarker,
 } from "../../../node_modules/leaflet/src/Leaflet.js";
 // } from "leaflet";
 import { Stop } from "gtfs";
+import { logger } from "../../common/functions/index.js";
 
 function initializeSqlite() {
   const worker = new Worker("./sqliteWorker.js", { type: "module" });
@@ -27,7 +30,11 @@ function initializeSqlite() {
 }
 
 function initializeLeaflet() {
-  const map = new LeafletMap("map").setView([31.430795, 34.586064], 13);
+  const canvas = new Canvas({ padding: 0.5 });
+  const map = new LeafletMap("map", { renderer: canvas }).setView(
+    [31.430795, 34.586064],
+    13,
+  );
 
   new TileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
@@ -36,20 +43,23 @@ function initializeLeaflet() {
     crossOrigin: "anonymous",
   }).addTo(map);
 
-  return map;
+  return { map, canvas };
 }
 
-async function showStopsOnMap(map: LeafletMap, stops: Stop[]) {
-  const busLeafletIcon = new LeafletIcon({
-    iconUrl: "../media/directions-bus.png",
-  });
+async function showStopsOnMap(map: LeafletMap, canvas: Canvas, stops: Stop[]) {
+  // const busLeafletIcon = new LeafletIcon({
+  //   iconUrl: "../media/directions-bus.png",
+  // });
 
-  stops.forEach((stop) =>
-    new Marker([stop.stopLat, stop.stopLon], {
-      title: stop.stopName,
-      icon: busLeafletIcon,
-    }).addTo(map),
-  );
+  stops.forEach((stop) => {
+    const marker = new CircleMarker([stop.stopLat, stop.stopLon], {
+      renderer: canvas,
+      // icon: busLeafletIcon,
+    });
+
+    if (stop.stopName) marker.bindTooltip(stop.stopName);
+    marker.addTo(map);
+  });
 
   return stops;
 }
@@ -58,23 +68,32 @@ function setupLocationSearch(
   elementId: string,
   stops: Stop[],
   map: LeafletMap,
+  maxOptionNum: number,
 ) {
   const locationSearchDiv = document.getElementById(elementId);
+  if (!locationSearchDiv) return console.warn("setupLocationSearch");
   const locationSearchInput = locationSearchDiv?.getElementsByTagName(
     "input",
   )[0] as HTMLInputElement | undefined;
   const locationSearchList = locationSearchDiv?.getElementsByTagName(
     "ul",
   )[0] as HTMLUListElement | undefined;
+  if (!locationSearchInput || !locationSearchList)
+    return console.warn("setupLocationSearch");
 
   locationSearchInput?.addEventListener("input", () => {
     console.log(locationSearchInput.value);
-    locationSearchList?.replaceChildren();
     console.log(stops.length);
-    stops.forEach((stop) => {
-      if (
+
+    let counter = 0;
+    const newElements: HTMLLIElement[] = [];
+    locationSearchList?.replaceChildren();
+
+    for (const stop of stops) {
+      if (counter > maxOptionNum) break;
+      else if (
         locationSearchInput.value &&
-        stop.stopName?.startsWith(locationSearchInput.value)
+        stop.stopName?.includes(locationSearchInput.value)
       ) {
         const li = document.createElement("li");
         const btn = document.createElement("button");
@@ -85,9 +104,11 @@ function setupLocationSearch(
           map.panTo({ lon: stop.stopLon, lat: stop.stopLat });
         };
         li.appendChild(btn);
-        locationSearchList?.appendChild(li);
+        newElements.push(li);
+        counter++;
       }
-    });
+    }
+    locationSearchList?.append(...newElements);
   });
 
   locationSearchInput?.addEventListener("focusout", () => {
@@ -100,27 +121,28 @@ function setupLocationSearch(
 async function main() {
   initializeSqlite();
 
-  // const gtfsStops = await gtfsFunctionImplementation.getStops();
-  const map = initializeLeaflet();
+  const { map, canvas: mapCanvas } = initializeLeaflet();
+  const gtfsStops = await gtfsFunctionImplementation.getStops();
 
   const northEastLat: number = 31.46747147083975;
   const northEastLon: number = 34.660148620605476;
   const southWestLat: number = 31.394234718031928;
   const southWestLon: number = 34.51200485229493;
 
-  // const stops = await showStopsOnMap(
-  //   map,
-  //   gtfsStops,
-  //   // gtfsStops.filter(
-  //   //   (s) =>
-  //   //     s.stopLat >= southWestLat &&
-  //   //     s.stopLat <= northEastLat &&
-  //   //     s.stopLon >= southWestLon &&
-  //   //     s.stopLon <= northEastLon,
-  //   // ),
-  // );
+  const stops = await showStopsOnMap(
+    map,
+    mapCanvas,
+    gtfsStops,
+    // gtfsStops.filter(
+    //   (s) =>
+    //     s.stopLat >= southWestLat &&
+    //     s.stopLat <= northEastLat &&
+    //     s.stopLon >= southWestLon &&
+    //     s.stopLon <= northEastLon,
+    // ),
+  );
 
-  // setupLocationSearch("location-search", stops, map);
+  setupLocationSearch("location-search", stops, map, 25);
 }
 
 await main();
