@@ -16,8 +16,8 @@ v/ map
 v/ Show GTFS bus stops according to a certain location
 
 -> Points of Intereset
-	-> Obtain Points of Interest data
-	:O Points of Interest on the map
+	v/ Obtain Points of Interest data
+	-> Points of Interest on the map
 	:O Add Points of Interest to the search option
 
 :O Learn how to find 1km radius from a location given with lat and lon

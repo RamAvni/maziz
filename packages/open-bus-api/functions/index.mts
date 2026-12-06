@@ -1,4 +1,8 @@
-import { OPEN_BUS_API_URL, OPEN_BUS_DB_URL } from "../consts/index.mjs";
+import {
+  OPEN_BUS_API_URL,
+  OPEN_BUS_DB_URL,
+  BROWSER_CACHE_NAME,
+} from "../consts/index.mjs";
 import type { FieldTypes, GtfsPackage, Stop } from "gtfs";
 
 // Helpers
@@ -24,10 +28,21 @@ interface getGTFSStopsListOpts {
   city?: string;
 }
 async function getGTFSStopsList(opts: getGTFSStopsListOpts): Promise<Stop[]> {
+  const cache = await caches.open(BROWSER_CACHE_NAME);
   const urlParams = urlParamObjectToString(opts);
-  const resBody = (await (
-    await fetch(OPEN_BUS_API_URL + "/gtfs_stops/list" + urlParams)
-  ).json()) as Record<string, any>[];
+  const url = OPEN_BUS_API_URL + "/gtfs_stops/list" + urlParams;
+  const cachedResponse = await cache.match(url);
+
+  let res = cachedResponse;
+  if (res) console.debug(`Retrived ${url} from cache!`);
+  else {
+    await cache.add(url); // Performs a newtork call
+    res = await cache.match(url);
+  }
+
+  if (!res) throw new Error(`Something went wrong with loading ${url}`);
+
+  const resBody = (await res.json()) as Record<string, any>[];
   return resBody.map((stop) => ({
     stopId: stop.id,
     stopLat: stop.lat,
