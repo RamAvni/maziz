@@ -6,11 +6,12 @@ import sqlite3InitModule, {
   type Database,
 } from "../../../node_modules/@sqlite.org/sqlite-wasm/dist/index.mjs";
 import {
-  fetchZipFile,
+  fetchFile,
   readZip64File,
   stringifyByteArray,
   Zippedfile,
 } from "./zip.js";
+import { parsePbf } from "./osm-pbf.js";
 
 // @ts-ignore -- idk why it errors
 import { datasetFileNames } from "../../../packages/gtfs/build/consts/datasetFileNames.mjs";
@@ -21,6 +22,7 @@ import {
   TableName,
 } from "../../../packages/gtfs/build/consts/sqlCommands.mjs";
 import { Sqlite3Static } from "@sqlite.org/sqlite-wasm";
+import { OpfsDatabase } from "@sqlite.org/sqlite-wasm";
 
 async function initializeSqlite() {
   try {
@@ -96,7 +98,7 @@ function initializeGTFSDb(sqlite3: Sqlite3Static) {
 }
 
 async function initializeGeofabrikDb(sqlite3: Sqlite3Static) {
-  const geofabrikIsraelZipFile = await fetchZipFile(
+  const geofabrikIsraelZipFile = await fetchFile(
     "http://localhost:8080/api/download/israel-and-palestine-latest-free.gpkg.zip",
     "geofabrik-israel-gpkg-file",
   );
@@ -124,6 +126,64 @@ async function initializeGeofabrikDb(sqlite3: Sqlite3Static) {
       "SELECT name from sqlite_schema WHERE type = 'table'",
     ),
   );
+
+  return geofabrikDb;
+}
+
+export type IncomingMessage =
+  | {
+      task?: "offline-fetch";
+    }
+  | {
+      task?: "geofabrik-search";
+      bytesBuffer: ArrayBuffer;
+      searchFor: string;
+    };
+interface gis_osm_pois_free {
+  code: number;
+  fclass: string; // TODO: more specific;
+  fid: number;
+  geom: Uint8Array;
+  name: string;
+  osm_id: string;
+}
+function setupMessageHandeling(db: OpfsDatabase | void) {
+  addEventListener("message", (event) => {
+    console.log("sqlite worker got a message!");
+    const message: IncomingMessage = event.data;
+    if (!message.task) return console.error("message gotten without task");
+    switch (message.task) {
+      case "offline-fetch": {
+        // TODO: implement offline functionality on user request? or always?
+        // main();
+        break;
+      }
+      case "geofabrik-search": {
+        if (!message.searchFor || !message.bytesBuffer)
+          return console.error("missing arguments for geofabrik-search");
+        else if (!db) return console.error("no geofabrik db");
+
+        const searchResult = db.exec(
+          `SELECT * FROM gis_osm_pois_free WHERE name LIKE '%${message.searchFor}%'`,
+          { rowMode: "object" },
+        ) as unknown as gis_osm_pois_free[];
+        console.log(searchResult);
+
+        const arrayBuffer = new Uint8Array(message.bytesBuffer);
+
+        let offset = 0;
+        const encoder = new TextEncoder();
+        for (const result of searchResult) {
+          if (!result.name) continue;
+          const encodedResultName = encoder.encode(result.name);
+          arrayBuffer.set(encodedResultName, offset);
+          offset += encodedResultName.length;
+        }
+
+        break;
+      }
+    }
+  });
 }
 
 async function main() {
@@ -131,7 +191,18 @@ async function main() {
   if (!sqlite3) return console.warn("Missing sqlite!");
 
   initializeGTFSDb(sqlite3);
-  await initializeGeofabrikDb(sqlite3);
+  // const geofabrikDb = await initializeGeofabrikDb(sqlite3);
+
+  // setupMessageHandeling(geofabrikDb);
+
+  const res = await fetchFile(
+    "http://localhost:8080/api/download/israel-and-palestine-latest.osm.pbf",
+    "israel-gpkg",
+    false,
+  );
+
+  if (!res) return console.log("ahh...");
+  parsePbf(res);
 
   // const motGtfsZipFile = await fetchZipFile(
   //   "http://localhost:8080/api/download/israel-public-transportation.zip",
@@ -165,9 +236,5 @@ async function main() {
 }
 
 // document.getElementById("offline-btn")?.addEventListener("click", main);
-// addEventListener("message", (event) => {
-//   console.log("sqlite worker got a message!");
-//   if (event.data === "offline-fetch") main();
-// });
 console.log("sqliteworker!");
 main();

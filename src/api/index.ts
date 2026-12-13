@@ -71,9 +71,9 @@ async function handleApiFileDownloadRequest(
     return;
   }
 
-  const zipFileResult = await fetchRemoteFile(fetchUrl, ifModifiedSince);
-  if (zipFileResult?.file) {
-    await fs.writeFile(filePath, zipFileResult.file, { flag: "w+" });
+  const fileObj = await fetchRemoteFile(fetchUrl, ifModifiedSince);
+  if (fileObj?.file) {
+    await fs.writeFile(filePath, fileObj.file, { flag: "w+" });
     logger(`Wrote to ${filePath} from ${fetchUrl}`, "info");
   } else {
     setError(
@@ -86,10 +86,10 @@ async function handleApiFileDownloadRequest(
   res.writeHead(200, {
     "Content-Type": "application/zip",
     Date: new Date().toUTCString(),
-    "last-modified": `${zipFileResult?.lastModified}`,
-    "content-length": zipFileResult?.file?.length,
+    "last-modified": `${fileObj?.lastModified}`,
+    "content-length": fileObj?.file?.length,
   });
-  res.end(zipFileResult?.file);
+  res.end(fileObj?.file);
   return;
 }
 
@@ -113,6 +113,15 @@ export async function handleApiRequest(
         res,
         "../web/static/download/israel-and-palestine-latest-free.gpkg.zip",
         "https://download.geofabrik.de/asia/israel-and-palestine/israel-and-palestine-latest-free.gpkg.zip",
+      );
+      break;
+    }
+    case "/api/download/israel-and-palestine-latest.osm.pbf": {
+      await handleApiFileDownloadRequest(
+        req,
+        res,
+        "../web/static/download/israel-and-palestine-latest.osm.pbf",
+        "https://download.geofabrik.de/asia/israel-and-palestine/israel-and-palestine-latest.osm.pbf",
       );
       break;
     }

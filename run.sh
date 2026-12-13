@@ -1,7 +1,6 @@
 start() {
 	echo "Removing existing build directory"
-	find build -type f -not -name "*.zip" -delete # NOTE: run.sh will not remove existing downloaded .zip files!
-	rm -rf ./packages/**/build
+	find build -not -name "*zip" -and -not -name "*.pbf" -delete # NOTE: run.sh will not remove existing downloaded .zip/.pbf files!
 	find . -name "*.tsbuildinfo" -delete
 
 	echo "Compiling..."
@@ -25,7 +24,10 @@ startInWatchMode() {
 	if start; then
 		sleep 2 # NOTE: We sleep in between starts, so that the find command won't find the build-folder changes immediately
 		while true; do
-			result=$(find . -not -name "*.zip" -mmin -0.010)
+			result=$(
+				find . -not -name "*.zip" -mmin -0.010 \
+					-and -not -name "*.pbf" -mmin -0.010
+				)
 			if [ $(echo -n "$result" | wc -l) -ne 0 ]; then
 				echo "These files has been changed:"
 				echo "$result"

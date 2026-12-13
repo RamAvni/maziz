@@ -8,9 +8,11 @@ import {
 } from "../../../node_modules/leaflet/src/Leaflet.js";
 // } from "leaflet";
 import { Stop } from "gtfs";
+import type { IncomingMessage } from "./sqliteWorker.ts";
 
 function initializeSqlite() {
   const worker = new Worker("./sqliteWorker.js", { type: "module" });
+
   worker.onmessage = function (e) {
     console.log("data from worker:", e.data);
   };
@@ -20,9 +22,10 @@ function initializeSqlite() {
   ) as HTMLButtonElement | null;
 
   offlineBtn?.addEventListener("click", () => {
-    worker.postMessage("offline-fetch");
+    worker.postMessage({ task: "offline-fetch" } as IncomingMessage);
     offlineBtn.disabled = true;
   });
+  return worker;
 }
 
 function initializeLeaflet() {
@@ -67,9 +70,6 @@ function locationSearchEventListener(
   stops: Stop[],
   maxOptionNum: number,
 ) {
-  console.log(inputEl.value);
-  console.log(stops.length);
-
   let counter = 0;
   const newElements: HTMLLIElement[] = [];
   inputEl.replaceChildren();
@@ -98,6 +98,7 @@ function setupLocationSearch(
   elementId: string,
   stops: Stop[],
   map: LeafletMap,
+  sqliteWorker: Worker,
   maxOptionNum: number,
 ) {
   const locationSearchDiv = document.getElementById(elementId);
@@ -111,15 +112,27 @@ function setupLocationSearch(
   if (!locationSearchInput || !locationSearchList)
     return console.warn("setupLocationSearch");
 
-  locationSearchInput?.addEventListener("input", () =>
+  locationSearchInput?.addEventListener("input", () => {
+    const bufferArray = new Uint8Array(1000000);
+    sqliteWorker.postMessage(
+      {
+        task: "geofabrik-search",
+        searchFor: locationSearchInput.value,
+        bytesBuffer: bufferArray.buffer,
+      } as IncomingMessage,
+      [bufferArray.buffer],
+    );
+    setTimeout(() => {
+      console.log(bufferArray);
+    }, 3000);
     locationSearchEventListener(
       locationSearchInput,
       locationSearchList,
       map,
       stops,
       maxOptionNum,
-    ),
-  );
+    );
+  });
   locationSearchInput?.addEventListener("focusin", () =>
     locationSearchEventListener(
       locationSearchInput,
@@ -139,7 +152,7 @@ function setupLocationSearch(
 }
 
 async function main() {
-  initializeSqlite();
+  const sqliteWorker = initializeSqlite();
 
   const { map, canvas: mapCanvas } = initializeLeaflet();
   const gtfsStops = await gtfsFunctionImplementation.getStops();
@@ -162,7 +175,7 @@ async function main() {
     // ),
   );
 
-  setupLocationSearch("location-search", stops, map, 25);
+  setupLocationSearch("location-search", stops, map, sqliteWorker, 25);
 }
 
 await main();
