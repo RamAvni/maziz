@@ -15,6 +15,23 @@ interface Blob {
   raw_size;
 }
 
+function readBase128VariantNumber(
+  array: Uint8Array<ArrayBuffer>,
+  offset: number,
+) {
+  let hasMore: number;
+  let decodedNumber = 0;
+  let i = 0;
+  do {
+    decodedNumber += (array[offset] & 0b01111111) * 2 ** (i * 7); // We shift using (2**n) because js turns shifted operands into 32-bit.
+    hasMore = array[offset] & 0b10000000; // continuation flag
+    offset++;
+    i++;
+  } while (hasMore);
+
+  return { decodedNumber, offset };
+}
+
 type ProtoDefinitionOfVariableIdentifier = {
   /**
 			type == 0 => Variant 
@@ -27,6 +44,8 @@ type ProtoDefinitionOfVariableIdentifier = {
   dataType: string;
   /** The order in the protobuf definition */
   id: number;
+  /** Whether the definition is optional */
+  optional: boolean;
 } & (
   | {
       /** type == 0 => Variant */
@@ -49,7 +68,7 @@ type ProtoDefinitionOfVariableIdentifier = {
   | {
       /** type == 2 => Length-Delimited */
       type: 2;
-      dataType: "string";
+      dataType: "string" | "bytes";
     }
   | {
       /** type == 5 => 32-bit */
@@ -58,23 +77,27 @@ type ProtoDefinitionOfVariableIdentifier = {
     }
 );
 /** https://wiki.openstreetmap.org/wiki/PBF_Format#Format_example:~:text=Every%20piece%20of%20data%20is%20prefixed%20with%20an%20identifier%20that%20varies%20in%20size%20which%20we%20will%20call%20a%20variable%20identifier%2E */
-function readVariableIdentifiedData(
+async function readVariableIdentifiedData(
   pbf: Uint8Array<ArrayBuffer>,
   offset: number,
-  orderedProtoDefinitionPosibilities: ProtoDefinitionOfVariableIdentifier[],
+  orderedProtoDefinition: ProtoDefinitionOfVariableIdentifier[],
 ) {
+  let result: string | number | null = null;
+  let newOffset = offset;
   const results: (string | number)[] = [];
-  for (let i = 0; i < orderedProtoDefinitionPosibilities.length; i++) {
-    const rawVariableIdentifier = pbf[offset];
+  for (let i = 0; i < orderedProtoDefinition.length; i++) {
+    const rawVariableIdentifier = pbf[newOffset];
     const idValue = rawVariableIdentifier >> 3;
     const typeValue = rawVariableIdentifier & 0b00000111;
-    offset++;
+    const current = orderedProtoDefinition[i];
 
-    const current = orderedProtoDefinitionPosibilities[i];
-    if (!(current?.type === typeValue && current.id === idValue))
-      throw new Error(
-        `Parsing error. Incorrect Assumed Data-Type. \n Expected to read element with id ${current.id} but got: ${idValue}`,
-      );
+    if (!(current?.type === typeValue && current.id === idValue)) {
+      if (current.optional)
+        continue; // Incorrect Types, go on.
+      else throw new Error(`Expected to find required ${current.id}`);
+    }
+
+    newOffset++;
 
     switch (current.type) {
       // Variant
@@ -84,15 +107,9 @@ function readVariableIdentifiedData(
             `not supported yet for decoding. variableIdentifier id: ${idValue}, type: ${typeValue}`,
           );
 
-        let hasMore;
-        let decodedNumber = 0;
-        let i = 0;
-        do {
-          decodedNumber += (pbf[offset] & 0b01111111) * 2 ** (i * 7); // We shift using (2**n) because js turns shifted operands into 32-bit.
-          hasMore = pbf[offset] & 0b10000000; // continuation flag
-          offset++;
-          i++;
-        } while (hasMore);
+        const { decodedNumber, offset: resultOffset } =
+          readBase128VariantNumber(pbf, newOffset);
+        newOffset = resultOffset;
 
         results.push(decodedNumber);
         break;
@@ -105,17 +122,52 @@ function readVariableIdentifiedData(
       }
       // Length-delimited
       case 2: {
-        if (current.dataType !== "string")
+        if (!["string", "bytes"].includes(current.dataType))
           throw new Error(
             `not supported yet for decoding. variableIdentifier id: ${idValue}, type: ${typeValue}`,
           );
 
-        const stringLength = pbf[offset];
-        const string = String.fromCharCode(
-          ...pbf.subarray(offset + 1, offset + 1 + stringLength),
-        );
-        offset += 1 + stringLength;
-        results.push(string);
+        const { decodedNumber: stringLength, offset: newerOffset } =
+          readBase128VariantNumber(pbf, newOffset);
+        console.log("newoffset, neweroffset", newOffset, newerOffset);
+        newOffset = newerOffset;
+
+        let result = "";
+        if (current.id === 1 /* string */) {
+          const compressedBytes = pbf.subarray(
+            newOffset,
+            newOffset + stringLength,
+          );
+          result = String.fromCharCode(...compressedBytes);
+        } else if (current.id === 3 /* z-lib bytes */) {
+          const decompressionStream = new DecompressionStream("deflate");
+          console.log("zlib length:", stringLength);
+
+          const compressedBytes = pbf.subarray(
+            newOffset,
+            newOffset + stringLength,
+          );
+
+          // console.log("String.formcharCode: ", {
+          //   result: String.fromCharCode(...compressedBytes),
+          // }); TODO: see if this return the same thing sa the decompression shananigans, and if they return different stuff, then the decompression works
+
+          const decompressedStream = new Blob([compressedBytes])
+            .stream()
+            .pipeThrough(decompressionStream);
+          const response = new Response(decompressedStream);
+          result = new TextDecoder("utf8").decode(await response.arrayBuffer());
+        } else {
+          // if (current.id > 4)
+          throw new Error("unsupported compression type!");
+        }
+
+        // const string = new TextDecoder("utf-8").decode(
+        //   pbf.subarray(newOffset + 1, newOffset + 1 + stringLength),
+        // );
+
+        newOffset += stringLength;
+        results.push(result);
         break;
       }
       // 32-bit
@@ -126,41 +178,64 @@ function readVariableIdentifiedData(
       }
     }
   }
-  return results;
+  if (!results.length) {
+    console.debug(orderedProtoDefinition);
+    throw new Error(`something went wrong during readingVariableIdentifier`);
+  } else if (newOffset < offset) throw new Error("offset did not continue");
+  return { results, newOffset };
 }
 
-function readBlobHeader(
+async function readBlobHeader(
   pbf: Uint8Array<ArrayBuffer>,
   startsAt: number,
-): BlobHeader {
+): Promise<BlobHeader> {
   // https://wiki.openstreetmap.org/wiki/PBF_Format#Definition_of_the_OSMHeader_fileblock:~:text=message%20BlobHeader%20%7B
-  const readChunk = readVariableIdentifiedData(pbf, startsAt, [
-    { id: 1, type: 2, dataType: "string" }, // required string type = 1;
-    { id: 3, type: 0, dataType: "int32" }, // required int32 datasize = 3;
+  const readChunk = await readVariableIdentifiedData(pbf, startsAt, [
+    { id: 1, type: 2, dataType: "string", optional: false }, // required string type = 1;
+    { id: 3, type: 0, dataType: "int32", optional: false }, // required int32 datasize = 3;
   ]);
 
   if (
-    !(typeof readChunk[0] === "string") ||
-    !(typeof readChunk[1] === "number")
+    !(typeof readChunk.results[0] === "string") ||
+    !(typeof readChunk.results[1] === "number")
   )
     throw new Error("Something went wrong during readingBlobHeader");
 
   return {
-    type: readChunk[0],
+    type: readChunk.results[0],
     // indexdata: pbf.subarray(startsAt + typeLength, dataSizeStartsAt),
-    datasize: readChunk[1],
+    datasize: readChunk.results[1],
   };
 }
 
-export function parsePbf(pbf: Uint8Array<ArrayBuffer>) {
+async function readBlobData(
+  pbf: Uint8Array<ArrayBuffer>,
+  startsAt: number,
+  blobHeader: BlobHeader,
+) {
+  // https://wiki.openstreetmap.org/wiki/PBF_Format#Definition_of_the_OSMHeader_fileblock:~:text=message%20BlobHeader%20%7B
+  return readVariableIdentifiedData(pbf, startsAt, [
+    { id: 2, type: 0, dataType: "int32", optional: true }, // optional int32 raw_size = 2; // When compressed, the uncompressed size
+    // { id: 1, type: 2, dataType: "bytes", optional: true }, // TODO: suuport oneof
+    { id: 3, type: 2, dataType: "bytes", optional: true },
+  ]);
+}
+
+export async function parsePbf(pbf: Uint8Array<ArrayBuffer>) {
   const view = new DataView(pbf.buffer, pbf.byteOffset, pbf.byteLength);
   for (let offset = 0; offset < pbf.length; offset++) {
+    console.log("offset: ", offset);
     const headerLength = view.getUint32(offset); // headerLength is big-endian
     offset += 4;
-    const blobHeader = readBlobHeader(pbf, offset);
+    const blobHeader = await readBlobHeader(pbf, offset);
+    console.log("offset: ", offset);
+    console.log(blobHeader);
     offset += headerLength;
     // Read blob data
-
-    console.log(blobHeader);
+    console.log("offset: ", offset);
+    const blobData = await readBlobData(pbf, offset, blobHeader);
+    console.log("blobData: ", blobData);
+    offset += blobHeader.datasize;
+    console.log("offset: ", offset);
   }
 }
