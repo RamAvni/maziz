@@ -172,15 +172,16 @@ type ReadVariableIdentifiedDataResult =
 async function readVariableIdentifiedData(
   pbf: Uint8Array<ArrayBuffer>,
   offset: number,
-  orderedProtoDefinition: ProtoDefinitionOfVariableIdentifier[],
+  protoDefinition: Record<string, ProtoDefinitionOfVariableIdentifier>,
 ) {
   let newOffset = offset;
-  const results: ReadVariableIdentifiedDataResult[] = [];
-  for (let i = 0; i < orderedProtoDefinition.length; i++) {
+  const results: Record<string, ReadVariableIdentifiedDataResult> = {};
+  const protoDefinitionEntries = Object.entries(protoDefinition);
+  for (let i = 0; i < protoDefinitionEntries.length; i++) {
     const readVariableIdentifier = readBase128VariantNumber(pbf, newOffset);
     const idValue = readVariableIdentifier.decodedNumber >> 3;
     const typeValue = readVariableIdentifier.decodedNumber & 0b00000111;
-    const current = orderedProtoDefinition[i];
+    const [keyName, current] = protoDefinitionEntries[i];
 
     if (!(current?.type === typeValue && current.id === idValue)) continue;
 
@@ -195,11 +196,20 @@ async function readVariableIdentifiedData(
     );
 
     if (current.isRepeating) {
+      if (!Array.isArray(results[keyName]))
+        results[keyName] = [] as ReadVariableIdentifiedDataResult[];
+
       if (!readChunk.result) continue;
       else i--;
+
+      (results[keyName] as ReadVariableIdentifiedDataResult[]).push(
+        readChunk.result,
+      );
+    } else {
+      results[keyName] = readChunk.result;
     }
+
     newOffset = readChunk.newOffset;
-    results.push(readChunk.result);
   }
 
   if (newOffset <= offset) throw new Error("offset did not continue");
@@ -212,33 +222,33 @@ async function readBlobHeader(
   startsAt: number,
 ): Promise<BlobHeader> {
   // https://wiki.openstreetmap.org/wiki/PBF_Format#Definition_of_the_OSMHeader_fileblock:~:text=message%20BlobHeader%20%7B
-  const readChunk = await readVariableIdentifiedData(pbf, startsAt, [
-    {
+  const readChunk = await readVariableIdentifiedData(pbf, startsAt, {
+    type: {
       id: 1,
       type: 2,
       dataType: "string",
       isOptional: false,
       isRepeating: false,
     }, // required string type = 1;
-    {
+    datasize: {
       id: 3,
       type: 0,
       dataType: "int32",
       isOptional: false,
       isRepeating: false,
     }, // required int32 datasize = 3;
-  ]);
+  });
 
   if (
-    !(typeof readChunk.results[0] === "string") ||
-    !(typeof readChunk.results[1] === "number")
+    !(typeof readChunk.results.type === "string") ||
+    !(typeof readChunk.results.datasize === "number")
   )
     throw new Error("Something went wrong during readingBlobHeader");
 
   return {
-    type: readChunk.results[0],
+    type: readChunk.results.type,
     // indexdata: pbf.subarray(startsAt + typeLength, dataSizeStartsAt),
-    datasize: readChunk.results[1],
+    datasize: readChunk.results.datasize,
   };
 }
 
@@ -248,11 +258,23 @@ async function readBlobData(
   blobHeader: BlobHeader,
 ) {
   // https://wiki.openstreetmap.org/wiki/PBF_Format#Definition_of_the_OSMHeader_fileblock:~:text=message%20BlobHeader%20%7B
-  return await readVariableIdentifiedData(pbf, startsAt, [
-    { id: 2, type: 0, dataType: "int32", isOptional: true, isRepeating: false }, // optional int32 raw_size = 2; // When compressed, the uncompressed size
+  return await readVariableIdentifiedData(pbf, startsAt, {
+    raw_size: {
+      id: 2,
+      type: 0,
+      dataType: "int32",
+      isOptional: true,
+      isRepeating: false,
+    }, // optional int32 raw_size = 2; // When compressed, the uncompressed size
     // { id: 1, type: 2, dataType: "bytes", optional: true }, // TODO: suuport oneof
-    { id: 3, type: 2, dataType: "bytes", isOptional: true, isRepeating: false },
-  ]);
+    data: {
+      id: 3,
+      type: 2,
+      dataType: "bytes",
+      isOptional: true,
+      isRepeating: false,
+    },
+  });
 }
 
 /** https://wiki.openstreetmap.org/wiki/PBF_Format#Definition_of_the_OSMHeader_fileblock:~:text=Definition%20of%20the%20OSMHeader%20fileblock */
@@ -260,8 +282,8 @@ async function readOSMHeaderBlock(
   buffer: Uint8Array<ArrayBuffer>,
   offset: number,
 ) {
-  return await readVariableIdentifiedData(buffer, offset, [
-    {
+  return await readVariableIdentifiedData(buffer, offset, {
+    bbox: {
       id: 1,
       type: 2,
       dataType: "embedded message",
@@ -270,28 +292,28 @@ async function readOSMHeaderBlock(
     }, // optional HeaderBBox bbox = 1;
 
     /* Additional tags to aid in parsing this dataset */
-    {
+    required_features: {
       id: 4,
       type: 2,
       dataType: "string",
       isOptional: false,
       isRepeating: true,
     }, //  *repeated string* required_features = 4;
-    {
+    optional_features: {
       id: 5,
       type: 2,
       dataType: "string",
       isOptional: false,
       isRepeating: true,
     }, //  *repeated string* optional_features = 5;
-    {
+    writingprogram: {
       id: 16,
       type: 2,
       dataType: "string",
       isOptional: true,
       isRepeating: false,
     }, //  optional string writingprogram = 16;
-    {
+    source: {
       id: 17,
       type: 2,
       dataType: "string",
@@ -303,7 +325,7 @@ async function readOSMHeaderBlock(
     //  // replication timestamp, expressed in seconds since the epoch,
     //  // otherwise the same value as in the "timestamp=..." field
     //  // in the state.txt file used by Osmosis
-    {
+    osmosis_replication_timestamp: {
       id: 32,
       type: 0,
       dataType: "int64",
@@ -311,7 +333,7 @@ async function readOSMHeaderBlock(
       isRepeating: false,
     }, //  optional int64 osmosis_replication_timestamp = 32;
     //  // replication sequence number (sequenceNumber in state.txt)
-    {
+    osmosis_replication_sequence_number: {
       id: 33,
       type: 0,
       dataType: "int64",
@@ -320,14 +342,14 @@ async function readOSMHeaderBlock(
     }, //  optional int64 osmosis_replication_sequence_number = 33;
     //
     //  // replication base URL (from Osmosis's configuration.txt file)
-    {
+    osmosis_replication_base_url: {
       id: 34,
       type: 2,
       dataType: "string",
       isOptional: true,
       isRepeating: false,
     }, //  optional string osmosis_replication_base_url = 34;
-  ]);
+  });
 }
 
 export async function parseOSMPbf(pbf: Uint8Array<ArrayBuffer>) {
@@ -341,10 +363,10 @@ export async function parseOSMPbf(pbf: Uint8Array<ArrayBuffer>) {
     // Read blob data
     const blobData = await readBlobData(pbf, offset, blobHeader);
     console.log("blobData: ", blobData);
-    if (!(blobData.results[1] instanceof ArrayBuffer))
+    if (!(blobData.results.data instanceof ArrayBuffer))
       throw new Error("Expected blob to produce an uncompressed blob");
     const OSM_headerBlock = await readOSMHeaderBlock(
-      new Uint8Array(blobData.results[1]),
+      new Uint8Array(blobData.results.data),
       0,
     );
     offset += blobHeader.datasize;
