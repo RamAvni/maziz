@@ -32,6 +32,90 @@ function readBase128VariantNumber(
   return { decodedNumber, offset };
 }
 
+async function readPbfChunkByType(
+  pbf: Uint8Array<ArrayBuffer>,
+  chunk: ProtoDefinitionOfVariableIdentifier,
+  offset: number,
+  idValue: number,
+  typeValue: number,
+) {
+  let newOffset = offset;
+  switch (chunk.type) {
+    // Variant
+    case 0: {
+      if (chunk.dataType !== "int32")
+        throw new Error(
+          `not supported yet for decoding. variableIdentifier id: ${idValue}, type: ${typeValue}`,
+        );
+
+      const { decodedNumber, offset: resultOffset } = readBase128VariantNumber(
+        pbf,
+        newOffset,
+      );
+      newOffset = resultOffset;
+
+      return { result: decodedNumber, newOffset };
+    }
+    // 64-bit
+    case 1: {
+      throw new Error(
+        `not supported yet for decoding. variableIdentifier id: ${idValue}, type: ${typeValue}`,
+      );
+    }
+    // Length-delimited
+    case 2: {
+      const readNumber = readBase128VariantNumber(pbf, newOffset);
+      const stringLength = readNumber.decodedNumber;
+      newOffset = readNumber.offset;
+
+      let result: ReadVariableIdentifiedDataResult;
+
+      if (chunk.dataType === "string") {
+        const compressedBytes = pbf.subarray(
+          newOffset,
+          newOffset + stringLength,
+        );
+        result = String.fromCharCode(...compressedBytes);
+        newOffset += stringLength;
+      } else if (chunk.dataType === "embedded message") {
+        result = "temporary place holder for embedded message";
+        console.log(
+          `embedded message! length: ${stringLength}, offset: ${newOffset}`,
+        );
+        newOffset += stringLength;
+      } else if (chunk.dataType === "bytes") {
+        const decompressionStream = new DecompressionStream("deflate");
+
+        const compressedBytes = pbf.subarray(
+          newOffset,
+          newOffset + stringLength,
+        );
+
+        // console.log("String.formcharCode: ", {
+        //   result: String.fromCharCode(...compressedBytes),
+        // }); TODO: see if this return the same thing sa the decompression shananigans, and if they return different stuff, then the decompression works
+
+        const decompressedStream = new Blob([compressedBytes])
+          .stream()
+          .pipeThrough(decompressionStream);
+        const response = new Response(decompressedStream);
+        result = await response.arrayBuffer();
+        newOffset += stringLength;
+      } else {
+        throw new Error("unsupported compression type!");
+      }
+
+      return { result, newOffset };
+    }
+    // 32-bit
+    case 5: {
+      throw new Error(
+        `not supported yet for decoding. variableIdentifier id: ${idValue}, type: ${typeValue}`,
+      );
+    }
+  }
+}
+
 type ProtoDefinitionOfVariableIdentifier = {
   /**
 			type == 0 => Variant 
@@ -45,7 +129,9 @@ type ProtoDefinitionOfVariableIdentifier = {
   /** The order in the protobuf definition */
   id: number;
   /** Whether the definition is optional */
-  optional: boolean;
+  isOptional: boolean;
+  /** Whether the definition is several of the same data, one after another*/
+  isRepeating: boolean;
 } & (
   | {
       /** type == 0 => Variant */
@@ -68,7 +154,7 @@ type ProtoDefinitionOfVariableIdentifier = {
   | {
       /** type == 2 => Length-Delimited */
       type: 2;
-      dataType: "string" | "bytes";
+      dataType: "string" | "bytes" | "embedded message";
     }
   | {
       /** type == 5 => 32-bit */
@@ -76,112 +162,48 @@ type ProtoDefinitionOfVariableIdentifier = {
       dataType: "fixed32" | "sfixed32" | "float";
     }
 );
+type ReadVariableIdentifiedDataResult =
+  | string
+  | number
+  | (string | number)[]
+  | ArrayBuffer
+  | ReadVariableIdentifiedDataResult[];
 /** https://wiki.openstreetmap.org/wiki/PBF_Format#Format_example:~:text=Every%20piece%20of%20data%20is%20prefixed%20with%20an%20identifier%20that%20varies%20in%20size%20which%20we%20will%20call%20a%20variable%20identifier%2E */
 async function readVariableIdentifiedData(
   pbf: Uint8Array<ArrayBuffer>,
   offset: number,
   orderedProtoDefinition: ProtoDefinitionOfVariableIdentifier[],
 ) {
-  let result: string | number | null = null;
   let newOffset = offset;
-  const results: (string | number)[] = [];
+  const results: ReadVariableIdentifiedDataResult[] = [];
   for (let i = 0; i < orderedProtoDefinition.length; i++) {
-    const rawVariableIdentifier = pbf[newOffset];
-    const idValue = rawVariableIdentifier >> 3;
-    const typeValue = rawVariableIdentifier & 0b00000111;
+    const readVariableIdentifier = readBase128VariantNumber(pbf, newOffset);
+    const idValue = readVariableIdentifier.decodedNumber >> 3;
+    const typeValue = readVariableIdentifier.decodedNumber & 0b00000111;
     const current = orderedProtoDefinition[i];
 
-    if (!(current?.type === typeValue && current.id === idValue)) {
-      if (current.optional)
-        continue; // Incorrect Types, go on.
-      else throw new Error(`Expected to find required ${current.id}`);
+    if (!(current?.type === typeValue && current.id === idValue)) continue;
+
+    newOffset = readVariableIdentifier.offset;
+
+    const readChunk = await readPbfChunkByType(
+      pbf,
+      current,
+      newOffset,
+      idValue,
+      typeValue,
+    );
+
+    if (current.isRepeating) {
+      if (!readChunk.result) continue;
+      else i--;
     }
-
-    newOffset++;
-
-    switch (current.type) {
-      // Variant
-      case 0: {
-        if (current.dataType !== "int32")
-          throw new Error(
-            `not supported yet for decoding. variableIdentifier id: ${idValue}, type: ${typeValue}`,
-          );
-
-        const { decodedNumber, offset: resultOffset } =
-          readBase128VariantNumber(pbf, newOffset);
-        newOffset = resultOffset;
-
-        results.push(decodedNumber);
-        break;
-      }
-      // 64-bit
-      case 1: {
-        throw new Error(
-          `not supported yet for decoding. variableIdentifier id: ${idValue}, type: ${typeValue}`,
-        );
-      }
-      // Length-delimited
-      case 2: {
-        if (!["string", "bytes"].includes(current.dataType))
-          throw new Error(
-            `not supported yet for decoding. variableIdentifier id: ${idValue}, type: ${typeValue}`,
-          );
-
-        const { decodedNumber: stringLength, offset: newerOffset } =
-          readBase128VariantNumber(pbf, newOffset);
-        console.log("newoffset, neweroffset", newOffset, newerOffset);
-        newOffset = newerOffset;
-
-        let result = "";
-        if (current.id === 1 /* string */) {
-          const compressedBytes = pbf.subarray(
-            newOffset,
-            newOffset + stringLength,
-          );
-          result = String.fromCharCode(...compressedBytes);
-        } else if (current.id === 3 /* z-lib bytes */) {
-          const decompressionStream = new DecompressionStream("deflate");
-          console.log("zlib length:", stringLength);
-
-          const compressedBytes = pbf.subarray(
-            newOffset,
-            newOffset + stringLength,
-          );
-
-          // console.log("String.formcharCode: ", {
-          //   result: String.fromCharCode(...compressedBytes),
-          // }); TODO: see if this return the same thing sa the decompression shananigans, and if they return different stuff, then the decompression works
-
-          const decompressedStream = new Blob([compressedBytes])
-            .stream()
-            .pipeThrough(decompressionStream);
-          const response = new Response(decompressedStream);
-          result = new TextDecoder("utf8").decode(await response.arrayBuffer());
-        } else {
-          // if (current.id > 4)
-          throw new Error("unsupported compression type!");
-        }
-
-        // const string = new TextDecoder("utf-8").decode(
-        //   pbf.subarray(newOffset + 1, newOffset + 1 + stringLength),
-        // );
-
-        newOffset += stringLength;
-        results.push(result);
-        break;
-      }
-      // 32-bit
-      case 5: {
-        throw new Error(
-          `not supported yet for decoding. variableIdentifier id: ${idValue}, type: ${typeValue}`,
-        );
-      }
-    }
+    newOffset = readChunk.newOffset;
+    results.push(readChunk.result);
   }
-  if (!results.length) {
-    console.debug(orderedProtoDefinition);
-    throw new Error(`something went wrong during readingVariableIdentifier`);
-  } else if (newOffset < offset) throw new Error("offset did not continue");
+
+  if (newOffset <= offset) throw new Error("offset did not continue");
+  console.log("results:", results);
   return { results, newOffset };
 }
 
@@ -191,8 +213,20 @@ async function readBlobHeader(
 ): Promise<BlobHeader> {
   // https://wiki.openstreetmap.org/wiki/PBF_Format#Definition_of_the_OSMHeader_fileblock:~:text=message%20BlobHeader%20%7B
   const readChunk = await readVariableIdentifiedData(pbf, startsAt, [
-    { id: 1, type: 2, dataType: "string", optional: false }, // required string type = 1;
-    { id: 3, type: 0, dataType: "int32", optional: false }, // required int32 datasize = 3;
+    {
+      id: 1,
+      type: 2,
+      dataType: "string",
+      isOptional: false,
+      isRepeating: false,
+    }, // required string type = 1;
+    {
+      id: 3,
+      type: 0,
+      dataType: "int32",
+      isOptional: false,
+      isRepeating: false,
+    }, // required int32 datasize = 3;
   ]);
 
   if (
@@ -214,28 +248,89 @@ async function readBlobData(
   blobHeader: BlobHeader,
 ) {
   // https://wiki.openstreetmap.org/wiki/PBF_Format#Definition_of_the_OSMHeader_fileblock:~:text=message%20BlobHeader%20%7B
-  return readVariableIdentifiedData(pbf, startsAt, [
-    { id: 2, type: 0, dataType: "int32", optional: true }, // optional int32 raw_size = 2; // When compressed, the uncompressed size
+  return await readVariableIdentifiedData(pbf, startsAt, [
+    { id: 2, type: 0, dataType: "int32", isOptional: true, isRepeating: false }, // optional int32 raw_size = 2; // When compressed, the uncompressed size
     // { id: 1, type: 2, dataType: "bytes", optional: true }, // TODO: suuport oneof
-    { id: 3, type: 2, dataType: "bytes", optional: true },
+    { id: 3, type: 2, dataType: "bytes", isOptional: true, isRepeating: false },
   ]);
 }
 
-export async function parsePbf(pbf: Uint8Array<ArrayBuffer>) {
+/** https://wiki.openstreetmap.org/wiki/PBF_Format#Definition_of_the_OSMHeader_fileblock:~:text=Definition%20of%20the%20OSMHeader%20fileblock */
+async function readOSMHeaderBlock(
+  buffer: Uint8Array<ArrayBuffer>,
+  offset: number,
+) {
+  return await readVariableIdentifiedData(buffer, offset, [
+    {
+      id: 1,
+      type: 2,
+      dataType: "embedded message",
+      isOptional: true,
+      isRepeating: false,
+    }, // optional HeaderBBox bbox = 1;
+
+    /* Additional tags to aid in parsing this dataset */
+    {
+      id: 4,
+      type: 2,
+      dataType: "string",
+      isOptional: false,
+      isRepeating: true,
+    }, //  *repeated string* required_features = 4;
+    {
+      id: 5,
+      type: 2,
+      dataType: "string",
+      isOptional: false,
+      isRepeating: true,
+    }, //  *repeated string* optional_features = 5;
+    {
+      id: 16,
+      type: 2,
+      dataType: "string",
+      isOptional: true,
+      isRepeating: false,
+    }, //  optional string writingprogram = 16;
+    {
+      id: 17,
+      type: 2,
+      dataType: "string",
+      isOptional: true,
+      isRepeating: false,
+    }, //  optional string source = 17; // From the bbox field.
+
+    //  /* Tags that allow continuing an Osmosis replication */
+
+    //  // replication timestamp, expressed in seconds since the epoch,
+    //  // otherwise the same value as in the "timestamp=..." field
+    //  // in the state.txt file used by Osmosis
+    //  optional int64 osmosis_replication_timestamp = 32;
+    //
+    //  // replication sequence number (sequenceNumber in state.txt)
+    //  optional int64 osmosis_replication_sequence_number = 33;
+    //
+    //  // replication base URL (from Osmosis's configuration.txt file)
+    //  optional string osmosis_replication_base_url = 34;
+  ]);
+}
+
+export async function parseOSMPbf(pbf: Uint8Array<ArrayBuffer>) {
   const view = new DataView(pbf.buffer, pbf.byteOffset, pbf.byteLength);
   for (let offset = 0; offset < pbf.length; offset++) {
-    console.log("offset: ", offset);
     const headerLength = view.getUint32(offset); // headerLength is big-endian
     offset += 4;
     const blobHeader = await readBlobHeader(pbf, offset);
-    console.log("offset: ", offset);
-    console.log(blobHeader);
+    console.log("blobHeader: ", blobHeader);
     offset += headerLength;
     // Read blob data
-    console.log("offset: ", offset);
     const blobData = await readBlobData(pbf, offset, blobHeader);
     console.log("blobData: ", blobData);
+    if (!(blobData.results[1] instanceof ArrayBuffer))
+      throw new Error("Expected blob to produce an uncompressed blob");
+    const OSM_headerBlock = await readOSMHeaderBlock(
+      new Uint8Array(blobData.results[1]),
+      0,
+    );
     offset += blobHeader.datasize;
-    console.log("offset: ", offset);
   }
 }

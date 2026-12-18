@@ -11,7 +11,7 @@ import {
   stringifyByteArray,
   Zippedfile,
 } from "./zip.js";
-import { parsePbf } from "./osm-pbf.js";
+import { parseOSMPbf } from "./osm-pbf.js";
 
 // @ts-ignore -- idk why it errors
 import { datasetFileNames } from "../../../packages/gtfs/build/consts/datasetFileNames.mjs";
@@ -202,7 +202,7 @@ async function main() {
   );
 
   if (!res) return console.log("ahh...");
-  parsePbf(res);
+  parseOSMPbf(res);
 
   // const motGtfsZipFile = await fetchZipFile(
   //   "http://localhost:8080/api/download/israel-public-transportation.zip",
