@@ -24,7 +24,10 @@
     <!-- This part translates modules specifiers, into their paths. NOTE: Does NOT work for WebWorkers! -->
     <script type="importmap">
       {
-        "imports": {}
+        "imports": {
+          "leaflet": "../../../node_modules/leaflet/src/Leaflet.js",
+          "open-bus-api": "../../../packages/open-bus-api/build/index.mjs"
+        }
       }
     </script>
     <script type="module" src="index.js"></script>

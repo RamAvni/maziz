@@ -1,12 +1,6 @@
 // @ts-ignore -- idk why it errors
-import { gtfsFunctionImplementation } from "../../../packages/open-bus-api/build/index.mjs";
-import {
-  LeafletMap,
-  TileLayer,
-  Canvas,
-  CircleMarker,
-} from "../../../node_modules/leaflet/src/Leaflet.js";
-// } from "leaflet";
+import { gtfsFunctionImplementation } from "open-bus-api";
+import { LeafletMap, TileLayer, Canvas, CircleMarker } from "leaflet";
 import { Stop } from "gtfs";
 import type { IncomingMessage } from "./sqliteWorker.ts";
 
