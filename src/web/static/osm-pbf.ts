@@ -43,7 +43,7 @@ async function readPbfChunkByType(
   switch (chunk.type) {
     // Variant
     case 0: {
-      if (chunk.dataType !== "int32")
+      if (!["int32", "int64"].includes(chunk.dataType))
         throw new Error(
           `not supported yet for decoding. variableIdentifier id: ${idValue}, type: ${typeValue}`,
         );
@@ -300,17 +300,33 @@ async function readOSMHeaderBlock(
     }, //  optional string source = 17; // From the bbox field.
 
     //  /* Tags that allow continuing an Osmosis replication */
-
     //  // replication timestamp, expressed in seconds since the epoch,
     //  // otherwise the same value as in the "timestamp=..." field
     //  // in the state.txt file used by Osmosis
-    //  optional int64 osmosis_replication_timestamp = 32;
-    //
+    {
+      id: 32,
+      type: 0,
+      dataType: "int64",
+      isOptional: true,
+      isRepeating: false,
+    }, //  optional int64 osmosis_replication_timestamp = 32;
     //  // replication sequence number (sequenceNumber in state.txt)
-    //  optional int64 osmosis_replication_sequence_number = 33;
+    {
+      id: 33,
+      type: 0,
+      dataType: "int64",
+      isOptional: true,
+      isRepeating: false,
+    }, //  optional int64 osmosis_replication_sequence_number = 33;
     //
     //  // replication base URL (from Osmosis's configuration.txt file)
-    //  optional string osmosis_replication_base_url = 34;
+    {
+      id: 34,
+      type: 2,
+      dataType: "string",
+      isOptional: true,
+      isRepeating: false,
+    }, //  optional string osmosis_replication_base_url = 34;
   ]);
 }
 
