@@ -34,7 +34,7 @@ function readBase128VariantNumber(
 
 async function readPbfChunkByType(
   pbf: Uint8Array<ArrayBuffer>,
-  chunk: ProtoDefinitionOfVariableIdentifier,
+  chunk: ProtoDefinitionOfVariableIdentifier[keyof ProtoDefinitionOfVariableIdentifier],
   offset: number,
   idValue: number,
   typeValue: number,
@@ -45,7 +45,7 @@ async function readPbfChunkByType(
     case 0: {
       if (!["int32", "int64"].includes(chunk.dataType))
         throw new Error(
-          `not supported yet for decoding. variableIdentifier id: ${idValue}, type: ${typeValue}`,
+          `not supported yet for decoding. variableIdentifier id: ${idValue}, type: ${typeValue}, dataType: ${chunk.dataType}`,
         );
 
       const { decodedNumber, offset: resultOffset } = readBase128VariantNumber(
@@ -68,7 +68,7 @@ async function readPbfChunkByType(
       const stringLength = readNumber.decodedNumber;
       newOffset = readNumber.offset;
 
-      let result: ReadVariableIdentifiedDataResult;
+      let result;
 
       if (chunk.dataType === "string") {
         const compressedBytes = pbf.subarray(
@@ -78,9 +78,16 @@ async function readPbfChunkByType(
         result = String.fromCharCode(...compressedBytes);
         newOffset += stringLength;
       } else if (chunk.dataType === "embedded message") {
-        result = "temporary place holder for embedded message";
+        result = (
+          await readVariableIdentifiedData(
+            pbf,
+            newOffset,
+            chunk.embeddedMessage,
+          )
+        ).results;
         console.log(
-          `embedded message! length: ${stringLength}, offset: ${newOffset}`,
+          `embedded message! length: ${stringLength}, offset: ${newOffset}, message: `,
+          chunk.embeddedMessage,
         );
         newOffset += stringLength;
       } else if (chunk.dataType === "bytes") {
@@ -116,52 +123,62 @@ async function readPbfChunkByType(
   }
 }
 
-type ProtoDefinitionOfVariableIdentifier = {
-  /**
+type ProtoDefinitionOfVariableIdentifier = Record<
+  string,
+  {
+    /**
 			type == 0 => Variant 
 			type == 1 => 64-bit 
 			type == 2 => Length-Delimited 
 			type == 5 => 32-bit 
 			*/
-  type: 0 | 1 | 2 | 5;
-  /** The specific dataType of the data. */
-  dataType: string;
-  /** The order in the protobuf definition */
-  id: number;
-  /** Whether the definition is optional */
-  isOptional: boolean;
-  /** Whether the definition is several of the same data, one after another*/
-  isRepeating: boolean;
-} & (
-  | {
-      /** type == 0 => Variant */
-      type: 0;
-      dataType:
-        | "int32"
-        | "int64"
-        | "uint32"
-        | "uint64"
-        | "sint32"
-        | "sint64"
-        | "bool"
-        | "enum";
-    }
-  | {
-      /** type == 1 => 64-bit */
-      type: 1;
-      dataType: "fixed64" | "sfixed64" | "double";
-    }
-  | {
-      /** type == 2 => Length-Delimited */
-      type: 2;
-      dataType: "string" | "bytes" | "embedded message";
-    }
-  | {
-      /** type == 5 => 32-bit */
-      type: 5;
-      dataType: "fixed32" | "sfixed32" | "float";
-    }
-);
+    type: 0 | 1 | 2 | 5;
+    /** The specific dataType of the data. */
+    dataType: string;
+    /** The order in the protobuf definition */
+    id: number;
+    /** Whether the definition is optional */
+    isOptional: boolean;
+    /** Whether the definition is several of the same data, one after another*/
+    isRepeating: boolean;
+  } & (
+    | {
+        /** type == 0 => Variant */
+        type: 0;
+        dataType:
+          | "int32"
+          | "int64"
+          | "uint32"
+          | "uint64"
+          | "sint32"
+          | "sint64"
+          | "bool"
+          | "enum";
+      }
+    | {
+        /** type == 1 => 64-bit */
+        type: 1;
+        dataType: "fixed64" | "sfixed64" | "double";
+      }
+    | (
+        | {
+            /** type == 2 => Length-Delimited */
+            type: 2;
+            dataType: "string" | "bytes";
+          }
+        | {
+            type: 2;
+            dataType: "embedded message";
+            embeddedMessage: ProtoDefinitionOfVariableIdentifier;
+          }
+      )
+    | {
+        /** type == 5 => 32-bit */
+        type: 5;
+        dataType: "fixed32" | "sfixed32" | "float";
+      }
+  )
+>;
 type ReadVariableIdentifiedDataResult =
   | string
   | number
@@ -172,7 +189,7 @@ type ReadVariableIdentifiedDataResult =
 async function readVariableIdentifiedData(
   pbf: Uint8Array<ArrayBuffer>,
   offset: number,
-  protoDefinition: Record<string, ProtoDefinitionOfVariableIdentifier>,
+  protoDefinition: ProtoDefinitionOfVariableIdentifier,
 ) {
   let newOffset = offset;
   const results: Record<string, ReadVariableIdentifiedDataResult> = {};
@@ -252,11 +269,7 @@ async function readBlobHeader(
   };
 }
 
-async function readBlobData(
-  pbf: Uint8Array<ArrayBuffer>,
-  startsAt: number,
-  blobHeader: BlobHeader,
-) {
+async function readBlobData(pbf: Uint8Array<ArrayBuffer>, startsAt: number) {
   // https://wiki.openstreetmap.org/wiki/PBF_Format#Definition_of_the_OSMHeader_fileblock:~:text=message%20BlobHeader%20%7B
   return await readVariableIdentifiedData(pbf, startsAt, {
     raw_size: {
@@ -287,6 +300,37 @@ async function readOSMHeaderBlock(
       id: 1,
       type: 2,
       dataType: "embedded message",
+      embeddedMessage: {
+        left: {
+          id: 1,
+          type: 0,
+          dataType: "sint64",
+          isOptional: false,
+          isRepeating: false,
+        }, //required sint64 left = 1;
+        right: {
+          id: 2,
+          type: 0,
+          dataType: "sint64",
+          isOptional: false,
+          isRepeating: false,
+        }, //required sint64 right = 2;
+        top: {
+          id: 3,
+          type: 0,
+          dataType: "sint64",
+          isOptional: false,
+          isRepeating: false,
+        }, //required sint64 top = 3;
+        bottom: {
+          id: 4,
+          type: 0,
+          dataType: "sint64",
+          isOptional: false,
+          isRepeating: false,
+        }, //required sint64 bottom = 4;
+      },
+
       isOptional: true,
       isRepeating: false,
     }, // optional HeaderBBox bbox = 1;
@@ -361,7 +405,7 @@ export async function parseOSMPbf(pbf: Uint8Array<ArrayBuffer>) {
     console.log("blobHeader: ", blobHeader);
     offset += headerLength;
     // Read blob data
-    const blobData = await readBlobData(pbf, offset, blobHeader);
+    const blobData = await readBlobData(pbf, offset);
     console.log("blobData: ", blobData);
     if (!(blobData.results.data instanceof ArrayBuffer))
       throw new Error("Expected blob to produce an uncompressed blob");
