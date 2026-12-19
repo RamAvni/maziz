@@ -15,7 +15,7 @@ interface Blob {
   raw_size;
 }
 
-function readBase128VariantNumber(
+function decodeBase128VariantNumber(
   array: Uint8Array<ArrayBuffer>,
   offset: number,
 ) {
@@ -32,28 +32,54 @@ function readBase128VariantNumber(
   return { decodedNumber, offset };
 }
 
+function decodeZigZag(array: Uint8Array<ArrayBuffer>, offset: number) {
+  let hasMore: number;
+  let decodedNumber = 0n;
+  let i = 0;
+  do {
+    decodedNumber += BigInt(array[offset] & 0b01111111) * 2n ** BigInt(i * 7); // same logic as decodeBase128 function, even though we can use bitwise now
+    hasMore = array[offset] & 0b10000000; // continuation flag
+    offset++;
+    i++;
+  } while (hasMore);
+
+  //	See decodeZigZag32 and decodeZigZag64: https://github.com/protocolbuffers/protobuf/blob/main/java/core/src/main/java/com/google/protobuf/CodedInputStream.java?utm_source=chatgpt.com
+  decodedNumber = (decodedNumber >> 1n) ^ -(decodedNumber & 1n);
+
+  return { decodedNumber, offset };
+}
+
 async function readPbfChunkByType(
   pbf: Uint8Array<ArrayBuffer>,
   chunk: ProtoDefinitionOfVariableIdentifier[keyof ProtoDefinitionOfVariableIdentifier],
   offset: number,
   idValue: number,
   typeValue: number,
-) {
+): Promise<
+  { result: number; newOffset: number } | { result: bigint; newOffset: number }
+> {
   let newOffset = offset;
   switch (chunk.type) {
     // Variant
     case 0: {
-      if (!["int32", "int64"].includes(chunk.dataType))
+      if (!["int32", "int64", "sint32", "sint64"].includes(chunk.dataType))
         throw new Error(
           `not supported yet for decoding. variableIdentifier id: ${idValue}, type: ${typeValue}, dataType: ${chunk.dataType}`,
         );
 
-      const { decodedNumber, offset: resultOffset } = readBase128VariantNumber(
-        pbf,
-        newOffset,
-      );
-      newOffset = resultOffset;
+      let decodedNumber;
+      let resultOffset;
+      if (["int32", "int64"].includes(chunk.dataType)) {
+        const decodedBase128 = decodeBase128VariantNumber(pbf, newOffset);
+        decodedNumber = decodedBase128.decodedNumber;
+        resultOffset = decodedBase128.offset;
+      } else if (["sint32", "sint64"].includes(chunk.dataType)) {
+        const decodedZigZag = decodeZigZag(pbf, newOffset);
+        decodedNumber = decodedZigZag.decodedNumber;
+        resultOffset = decodedZigZag.offset;
+      }
 
+      newOffset = resultOffset;
       return { result: decodedNumber, newOffset };
     }
     // 64-bit
@@ -64,7 +90,7 @@ async function readPbfChunkByType(
     }
     // Length-delimited
     case 2: {
-      const readNumber = readBase128VariantNumber(pbf, newOffset);
+      const readNumber = decodeBase128VariantNumber(pbf, newOffset);
       const stringLength = readNumber.decodedNumber;
       newOffset = readNumber.offset;
 
@@ -182,6 +208,7 @@ type ProtoDefinitionOfVariableIdentifier = Record<
 type ReadVariableIdentifiedDataResult =
   | string
   | number
+  | bigint
   | (string | number)[]
   | ArrayBuffer
   | ReadVariableIdentifiedDataResult[];
@@ -195,7 +222,7 @@ async function readVariableIdentifiedData(
   const results: Record<string, ReadVariableIdentifiedDataResult> = {};
   const protoDefinitionEntries = Object.entries(protoDefinition);
   for (let i = 0; i < protoDefinitionEntries.length; i++) {
-    const readVariableIdentifier = readBase128VariantNumber(pbf, newOffset);
+    const readVariableIdentifier = decodeBase128VariantNumber(pbf, newOffset);
     const idValue = readVariableIdentifier.decodedNumber >> 3;
     const typeValue = readVariableIdentifier.decodedNumber & 0b00000111;
     const [keyName, current] = protoDefinitionEntries[i];
